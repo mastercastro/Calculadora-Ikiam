@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 IKIAM - Laboratorio de Construcción Matemática Interactiva
-Versión v5.1: Corrección de Flujos y Separación de Estados de Alerta
+Versión v5.2: Soporte para logaritmos y visualización de resultados numéricos fijos
 """
 
 import streamlit as st
@@ -31,6 +31,7 @@ st.markdown("""
     div[data-baseweb="input"] { background-color: #161616 !important; }
     input { color: white !important; }
     .box-guia { background-color: #111a24; padding: 15px; border-left: 4px solid #3498db; border-radius: 4px; margin-bottom: 15px; }
+    .box-resultado { background-color: #112417; padding: 10px; border-radius: 4px; border: 1px solid #2ecc71; text-align: center; margin-top: 10px; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -50,14 +51,14 @@ with col_guia:
     st.markdown("""
     <div class='box-guia'>
         <b style='color: #3498db;'>Construye relieves usando:</b><br><br>
-        • <b>Planos o Constantes:</b><br><code style='color:#e67e22;'>7 / 1</code> o <code style='color:#e67e22;'>3</code><br><br>
+        • <b>Planos o Constantes:</b><br><code style='color:#e67e22;'>7 / 1</code> o <code style='color:#e67e22;'>log(10)</code><br><br>
         • <b>Cuenca parabólica:</b><br><code style='color:#e67e22;'>x**2 + y**2</code><br><br>
         • <b>Fracciones Dinámicas:</b><br><code style='color:#e67e22;'>7 / (x**2 + y**2 + 1)</code><br><br>
-        • <b>Ondas Combinadas:</b><br><code style='color:#e67e22;'>sin(x) + cos(y)</code>
+        • <b>Ondas Combinadas:</b><br><code style='color:#e67e22;'>sin(x) + log(abs(y)+1)</code>
     </div>
     """, unsafe_allow_html=True)
     
-    st.info("⚠️ NOTA: El sistema ahora tolera divisiones y constantes puras. Si el asistente marca advertencia, revisa que los paréntesis estén correctamente cerrados.")
+    st.info("⚠️ NOTA: El sistema ahora tolera divisiones, logaritmos y constantes puras. Si el asistente marca advertencia, revisa que los paréntesis estén correctamente cerrados.")
 
 # =====================================================================
 # COLUMNA 2: PIZARRA DE COMANDOS, OPERADORES Y NÚMEROS
@@ -66,7 +67,7 @@ with col_izquierda:
     st.markdown("<p style='color: #e67e22; font-weight: bold; margin-bottom:2px;'>TU FUNCIÓN EN DESARROLLO:</p>", unsafe_allow_html=True)
     
     # Formateo visual estricto de la función matemática
-    ecuacion_visual = st.session_state.ecuacion.replace('**', '^').replace('*', '·').replace('sqrt', '√').replace(' / ', ' ÷ ')
+    ecuacion_visual = st.session_state.ecuacion.replace('**', '^').replace('*', '·').replace('sqrt', '√').replace(' / ', ' ÷ ').replace('log', 'ln')
     st.markdown(f"<h2 style='text-align: center; background-color: #161616; padding: 18px; border-radius: 6px; border: 1px dashed #e67e22; color: #2ecc71; font-family: \"Cambria Math\";'>f(x, y) = {ecuacion_visual if ecuacion_visual else ''}</h2>", unsafe_allow_html=True)
     
     # Subdivisiones internas para organizar los botones lado a lado
@@ -107,10 +108,13 @@ with col_izquierda:
         with o3: 
             if st.button("abs", key="w_abs"): st.session_state.ecuacion += "abs("; st.rerun()
 
-        o1, o2 = st.columns(2)
+        # Fila de soporte para Paréntesis y el nuevo Logaritmo
+        o1, o2, o3 = st.columns(3)
         with o1:
-            if st.button("(", key="w_p1"): st.session_state.ecuacion += "("; st.rerun()
+            if st.button("log", key="w_log"): st.session_state.ecuacion += "log("; st.rerun()
         with o2:
+            if st.button("(", key="w_p1"): st.session_state.ecuacion += "("; st.rerun()
+        with o3:
             if st.button(")", key="w_p2"): st.session_state.ecuacion += ")"; st.rerun()
 
     with col_num:
@@ -154,6 +158,7 @@ with col_derecha:
     
     permitir_envio = False
     matematicas_validas = False
+    resultado_operacion_texto = "---"
     
     if eq_actual:
         # FASE 1: Validación estrictamente matemática
@@ -166,15 +171,22 @@ with col_derecha:
                 safe_dict = {
                     'x': X, 'y': Y,
                     'sin': np.sin, 'cos': np.cos,
-                    'sqrt': np.sqrt, 'exp': np.exp, 'abs': np.abs
+                    'sqrt': np.sqrt, 'exp': np.exp, 'abs': np.abs,
+                    'log': np.log  # Registro del logaritmo natural de numpy
                 }
                 
                 Z_eval = eval(eq_actual, {"__builtins__": None}, safe_dict)
                 
-                if isinstance(Z_eval, (int, float)) or Z_eval.shape == ():
-                    Z = np.full_like(X, float(Z_eval))
+                if isinstance(Z_eval, (int, float, np.number)) or (isinstance(Z_eval, np.ndarray) and Z_eval.shape == ()):
+                    valor_constante = float(Z_eval)
+                    # Control de errores analíticos por si meten log(0) o números negativos en constantes fijas
+                    if np.isnan(valor_constante) or np.isinf(valor_constante):
+                        valor_constante = 0.0
+                    Z = np.full_like(X, valor_constante)
+                    resultado_operacion_texto = f"{valor_constante:.4f}"
                 else:
-                    Z = Z_eval
+                    Z = np.nan_to_num(Z_eval, nan=0.0, posinf=10.0, neginf=-10.0)
+                    resultado_operacion_texto = "Superficie Variable"
             
             matematicas_validas = True
             permitir_envio = True
@@ -182,6 +194,7 @@ with col_derecha:
             st.error("❌ Alerta algebraica: La estructura está incompleta o tiene errores de sintaxis (ej. paréntesis abiertos).")
             matematicas_validas = False
             permitir_envio = False
+            resultado_operacion_texto = "Error de Entrada"
             
         # FASE 2: Renderizado gráfico independiente (si la matemática pasó la prueba)
         if matematicas_validas:
@@ -203,6 +216,14 @@ with col_derecha:
                 st.warning("⚠️ Nota: Estructura válida, pero ocurrió un retraso visual al renderizar el 3D.")
     else:
         st.info("💡 Diseña tu relieve topográfico usando la pizarra de comandos.")
+
+    # MOSTRAR EL RESULTADO DE LA OPERACIÓN EN LA PARTE INFERIOR
+    st.markdown("<p style='color: #2ecc71; font-weight: bold; margin-bottom: 2px; font-size:11px;'>RESULTADO DE OPERACIÓN (Z):</p>", unsafe_allow_html=True)
+    st.markdown(f"""
+    <div class='box-resultado'>
+        <b style='color: #2ecc71; font-family: "Consolas"; font-size: 15px;'>{resultado_operacion_texto}</b>
+    </div>
+    """, unsafe_allow_html=True)
 
     # SISTEMA DE TRANSMISIÓN DE DATOS A LA CLOUD
     st.markdown("---")
