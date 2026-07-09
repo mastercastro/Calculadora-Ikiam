@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 IKIAM - Laboratorio de Construcción Matemática Interactiva
-Versión v5.0: Compatibilidad Total de Expresiones y Tolerancia a Puntos Críticos
+Versión v5.1: Corrección de Flujos y Separación de Estados de Alerta
 """
 
 import streamlit as st
@@ -144,23 +144,24 @@ with col_izquierda:
         st.rerun()
 
 # =====================================================================
-# COLUMNA 3: ASISTENTE COGNITIVO - MATRIZ TOLERANTE A TODO TIPO DE EXP
+# COLUMNA 3: ASISTENTE COGNITIVO CON LOGICA DE FLUJO DESACOPLADA
 # =====================================================================
 with col_derecha:
     st.markdown("<p style='color: #2ecc71; font-weight: bold; margin-bottom:2px;'>🤖 ASISTENTE COGNITIVO IKIAM:</p>", unsafe_allow_html=True)
     
     correo = st.text_input("CORREO INSTITUCIONAL:", placeholder="usuario@ikiam.edu.ec", key="user_mail")
     eq_actual = st.session_state.ecuacion.strip()
+    
     permitir_envio = False
+    matematicas_validas = False
     
     if eq_actual:
+        # FASE 1: Validación estrictamente matemática
         try:
-            # Creación del espacio de evaluación dimensional
             x_vals = np.linspace(-5, 5, 45)
             y_vals = np.linspace(-5, 5, 45)
             X, Y = np.meshgrid(x_vals, y_vals)
             
-            # Forzar a NumPy a ignorar divisiones para cero o raíces negativas temporalmente
             with np.errstate(divide='ignore', invalid='ignore'):
                 safe_dict = {
                     'x': X, 'y': Y,
@@ -168,37 +169,38 @@ with col_derecha:
                     'sqrt': np.sqrt, 'exp': np.exp, 'abs': np.abs
                 }
                 
-                # Evaluar la función de la pizarra
                 Z_eval = eval(eq_actual, {"__builtins__": None}, safe_dict)
                 
-                # Si es un número constante suelto (como '7' o '7/1'), Z_eval será un escalar.
-                # Lo transformamos en una matriz llena de ese número para que Plotly pueda graficar el plano horizontal.
                 if isinstance(Z_eval, (int, float)) or Z_eval.shape == ():
-                    Z = np.full_layout = np.full_like(X, float(Z_eval))
+                    Z = np.full_like(X, float(Z_eval))
                 else:
                     Z = Z_eval
             
-            # Si el código corre sin levantar excepciones fatales de sintaxis, habilitamos el semáforo verde
-            st.success("✅ ¡Estructura matemática válida! Lista para graficar y transmitir.")
+            matematicas_validas = True
             permitir_envio = True
-            
-            # Gráfico interactivo 3D de Plotly
-            fig = go.Figure(data=[go.Surface(z=Z, x=X, y=Y, colorscale='Viridis')])
-            fig.update_layout(
-                margin=dict(l=0, r=0, b=0, t=0),
-                height=320,
-                scene=dict(
-                    xaxis_title='X', yaxis_title='Y', zaxis_title='Z',
-                    backgroundColor="rgb(13, 13, 13)"
-                ),
-                paper_bgcolor='rgba(0,0,0,0)',
-                plot_bgcolor='rgba(0,0,0,0)'
-            )
-            st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False})
-                            
         except Exception as e:
             st.error("❌ Alerta algebraica: La estructura está incompleta o tiene errores de sintaxis (ej. paréntesis abiertos).")
+            matematicas_validas = False
             permitir_envio = False
+            
+        # FASE 2: Renderizado gráfico independiente (si la matemática pasó la prueba)
+        if matematicas_validas:
+            st.success("✅ ¡Estructura matemática válida! Lista para graficar y transmitir.")
+            try:
+                fig = go.Figure(data=[go.Surface(z=Z, x=X, y=Y, colorscale='Viridis')])
+                fig.update_layout(
+                    margin=dict(l=0, r=0, b=0, t=0),
+                    height=320,
+                    scene=dict(
+                        xaxis_title='X', yaxis_title='Y', zaxis_title='Z',
+                        backgroundColor="rgb(13, 13, 13)"
+                    ),
+                    paper_bgcolor='rgba(0,0,0,0)',
+                    plot_bgcolor='rgba(0,0,0,0)'
+                )
+                st.plotly_chart(fig, use_container_width=True, config={'displayModeBar': False})
+            except Exception as e_graph:
+                st.warning("⚠️ Nota: Estructura válida, pero ocurrió un retraso visual al renderizar el 3D.")
     else:
         st.info("💡 Diseña tu relieve topográfico usando la pizarra de comandos.")
 
